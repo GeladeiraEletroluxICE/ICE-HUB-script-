@@ -1,0 +1,1343 @@
+--[[
+    ICE HUB - COMPLETE AUTOMATION SYSTEM
+    Versão: 1.0.0 (Rayfield UI)
+    Compatível com: Blox Fruits (Roblox)
+
+    REQUISITOS: Rayfield UI Library
+    Baixar em: https://github.com/xTheEc0ded/Rayfield
+--]]
+
+-- ============================================
+-- CARREGAR RAYFIELD
+-- ============================================
+
+local Rayfield = loadstring(game:HttpGet("https://raw.githubusercontent.com/xTheEc0ded/Rayfield/main/source.lua"))()
+
+-- ============================================
+-- INICIALIZAÇÃO E VARIÁVEIS GLOBAIS
+-- ============================================
+
+local IceHub = {
+    Name = "Ice Hub",
+    Version = "1.0.0",
+    CurrentTask = "None",
+    IsRunning = true,
+    Player = game.Players.LocalPlayer,
+    UserId = game.Players.LocalPlayer.UserId,
+    Settings = {},
+    Window = nil,
+    Tabs = {},
+    Sections = {}
+}
+
+-- Serviços
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local TweenService = game:GetService("TweenService")
+local VirtualInput = game:GetService("VirtualInputManager")
+local Workspace = game:GetService("Workspace")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+-- ============================================
+-- SISTEMA DE CONFIGURAÇÃO
+-- ============================================
+
+local ConfigSystem = {
+    SavePath = "IceHub_Config_" .. IceHub.UserId .. ".json",
+
+    Save = function(settings)
+        local encoded = game:GetService("HttpService"):JSONEncode(settings)
+        writefile(ConfigSystem.SavePath, encoded)
+        Rayfield:Notify({
+            Title = "💾 Ice Hub",
+            Content = "Configuração salva!",
+            Duration = 2
+        })
+    end,
+
+    Load = function()
+        if isfile(ConfigSystem.SavePath) then
+            local data = readfile(ConfigSystem.SavePath)
+            local decoded = game:GetService("HttpService"):JSONDecode(data)
+            return decoded
+        end
+        return ConfigSystem.GetDefault()
+    end,
+
+    GetDefault = function()
+        return {
+            AutoFarm = true,
+            AutoSkill = {Z = true, X = true, C = true, V = true},
+            FastAttack = "Normal",
+            AutoAim = true,
+            KillAura = false,
+            KillAuraRange = 50,
+            AutoEquip = true,
+            AutoStats = true,
+            AutoBoss = true,
+            AutoRaid = false,
+            SeaEvents = false,
+            AutoFruit = true,
+            PriorityFruits = {"Leopard", "Dragon", "Dough"},
+            WalkSpeed = 50,
+            JumpPower = 80,
+            ESP = {Players = true, Fruits = true, NPCs = true, Bosses = true},
+            Notifications = true,
+            SelectedBosses = {EliteBoss = true, KatakuriV1 = true, KatakuriV2 = true, Rip_Indra = true}
+        }
+    end
+}
+
+-- ============================================
+-- SISTEMA DE PRIORIDADE (CORE)
+-- ============================================
+
+local PrioritySystem = {
+    Tasks = {},
+
+    RegisterTask = function(name, priority, callback)
+        table.insert(PrioritySystem.Tasks, {
+            name = name,
+            priority = priority,
+            callback = callback,
+            active = false,
+            running = false
+        })
+        table.sort(PrioritySystem.Tasks, function(a, b) return a.priority < b.priority end)
+    end,
+
+    GetHighestPriority = function()
+        for _, task in ipairs(PrioritySystem.Tasks) do
+            if task.active and not task.running then
+                return task
+            end
+        end
+        return nil
+    end,
+
+    StartTask = function(task)
+        if IceHub.CurrentTask ~= task.name then
+            if IceHub.CurrentTask ~= "None" then
+                Rayfield:Notify({
+                    Title = "🔄 Ice Hub",
+                    Content = "Trocando: " .. IceHub.CurrentTask .. " → " .. task.name,
+                    Duration = 1
+                })
+            end
+            IceHub.CurrentTask = task.name
+            task.running = true
+            task.callback()
+            task.running = false
+            if IceHub.CurrentTask == task.name then
+                IceHub.CurrentTask = "None"
+            end
+        end
+    end,
+
+    Update = function()
+        spawn(function()
+            while IceHub.IsRunning do
+                local highestTask = PrioritySystem.GetHighestPriority()
+                if highestTask then
+                    PrioritySystem.StartTask(highestTask)
+                end
+                wait(0.5)
+            end
+        end)
+    end
+}
+
+-- ============================================
+-- AUTO FARM LEVEL (100%)
+-- ============================================
+
+local AutoFarm = {
+    CurrentIsland = nil,
+    CurrentNPC = nil,
+    QuestActive = false,
+
+    Islands = {
+        [1] = {name = "Pirate Starter", level = 1, npcs = {"Bandit", "Brute"}},
+        [10] = {name = "Jungle", level = 10, npcs = {"Tiger", "Gorilla"}},
+        [30] = {name = "Desert", level = 30, npcs = {"Desert Bandit", "Mummy"}},
+        [60] = {name = "Sky", level = 60, npcs = {"Sky Bandit", "Thunder God"}},
+        [90] = {name = "Frost", level = 90, npcs = {"Frost Soldier", "Yeti"}},
+        [120] = {name = "Marine", level = 120, npcs = {"Marine Soldier", "Marine Captain"}},
+        [150] = {name = "Magma", level = 150, npcs = {"Magma Ninja", "Lava Beast"}},
+        [200] = {name = "Fishman", level = 200, npcs = {"Fishman", "Mermaid"}},
+        [300] = {name = "Sky Island", level = 300, npcs = {"Sky Guardian", "Thunderbird"}},
+        [400] = {name = "Green Zone", level = 400, npcs = {"Pirate", "Musketeer"}},
+        [500] = {name = "Graveyard", level = 500, npcs = {"Zombie", "Skeleton"}},
+        [600] = {name = "Snow", level = 600, npcs = {"Snow Bandit", "Ice Warrior"}},
+        [700] = {name = "Candy", level = 700, npcs = {"Candy Monster", "Gingerbread"}},
+        [800] = {name = "Castle", level = 800, npcs = {"Knight", "Royal Guard"}},
+        [900] = {name = "Dark", level = 900, npcs = {"Dark Mage", "Shadow"}},
+        [1000] = {name = "Haunted", level = 1000, npcs = {"Ghost", "Reaper"}},
+        [1200] = {name = "Factory", level = 1200, npcs = {"Robot", "Cyborg"}},
+        [1400] = {name = "Mansion", level = 1400, npcs = {"Vampire", "Werewolf"}},
+        [1600] = {name = "Underwater", level = 1600, npcs = {"Shark", "Kraken"}},
+        [1800] = {name = "Elite", level = 1800, npcs = {"Elite Pirate", "Elite Marine"}},
+        [2000] = {name = "Final", level = 2000, npcs = {"Ancient", "Legendary"}}
+    },
+
+    GetIslandByLevel = function(level)
+        local highest = nil
+        for minLevel, island in pairs(AutoFarm.Islands) do
+            if level >= minLevel then
+                highest = island
+            end
+        end
+        return highest or AutoFarm.Islands[1]
+    end,
+
+    GetNearestNPC = function(island)
+        local closest = nil
+        local closestDist = math.huge
+        local hrp = IceHub.Player.Character and IceHub.Player.Character:FindFirstChild("HumanoidRootPart")
+        if not hrp then return nil end
+
+        for _, npcName in ipairs(island.npcs) do
+            local npcs = Workspace:GetDescendants()
+            for _, obj in ipairs(npcs) do
+                if obj.Name == npcName and obj:FindFirstChild("Humanoid") and obj.Humanoid.Health > 0 then
+                    local dist = (hrp.Position - (obj:FindFirstChild("HumanoidRootPart") and obj.HumanoidRootPart.Position or Vector3.new(0,0,0))).Magnitude
+                    if dist < closestDist then
+                        closestDist = dist
+                        closest = obj
+                    end
+                end
+            end
+        end
+        return closest
+    },
+
+    TakeQuest = function()
+        local questNPC = Workspace:FindFirstChild("Quest NPC")
+        if questNPC then
+            fireclickdetector(questNPC:FindFirstChild("ClickDetector"))
+            wait(0.5)
+            AutoFarm.QuestActive = true
+        end
+    end,
+
+    CompleteQuest = function()
+        local questNPC = Workspace:FindFirstChild("Quest NPC")
+        if questNPC and AutoFarm.QuestActive then
+            fireclickdetector(questNPC:FindFirstChild("ClickDetector"))
+            wait(0.5)
+            AutoFarm.QuestActive = false
+        end
+    end,
+
+    AttackNPC = function(npc)
+        if not npc or not npc:FindFirstChild("Humanoid") or npc.Humanoid.Health <= 0 then return end
+
+        local hrp = IceHub.Player.Character and IceHub.Player.Character:FindFirstChild("HumanoidRootPart")
+        if hrp then
+            hrp.CFrame = npc.HumanoidRootPart.CFrame * CFrame.new(0, 0, 5)
+        end
+
+        -- Auto Attack
+        VirtualInput:SendKeyEvent(true, "Z", false, game)
+        wait(0.05)
+        VirtualInput:SendKeyEvent(false, "Z", false, game)
+
+        -- Auto Skills
+        if IceHub.Settings.AutoSkill then
+            if IceHub.Settings.AutoSkill.Z then
+                VirtualInput:SendKeyEvent(true, "Z", false, game)
+                wait(0.1)
+                VirtualInput:SendKeyEvent(false, "Z", false, game)
+            end
+            if IceHub.Settings.AutoSkill.X then
+                VirtualInput:SendKeyEvent(true, "X", false, game)
+                wait(0.1)
+                VirtualInput:SendKeyEvent(false, "X", false, game)
+            end
+            if IceHub.Settings.AutoSkill.C then
+                VirtualInput:SendKeyEvent(true, "C", false, game)
+                wait(0.1)
+                VirtualInput:SendKeyEvent(false, "C", false, game)
+            end
+            if IceHub.Settings.AutoSkill.V then
+                VirtualInput:SendKeyEvent(true, "V", false, game)
+                wait(0.1)
+                VirtualInput:SendKeyEvent(false, "V", false, game)
+            end
+        end
+    end,
+
+    Start = function()
+        while IceHub.CurrentTask == "Level Farm" and IceHub.Settings.AutoFarm do
+            local level = IceHub.Player.Data.Level.Value
+            local island = AutoFarm.GetIslandByLevel(level)
+            local npc = AutoFarm.GetNearestNPC(island)
+
+            if npc then
+                if not AutoFarm.QuestActive then
+                    AutoFarm.TakeQuest()
+                end
+                AutoFarm.AttackNPC(npc)
+
+                if not npc.Parent or npc.Humanoid.Health <= 0 then
+                    AutoFarm.CompleteQuest()
+                end
+            else
+                local lowerIsland = AutoFarm.GetIslandByLevel(level - 10)
+                npc = AutoFarm.GetNearestNPC(lowerIsland)
+                if npc then
+                    AutoFarm.AttackNPC(npc)
+                end
+            end
+
+            wait(0.1)
+        end
+    end
+}
+
+-- ============================================
+-- COMBATE SYSTEM
+-- ============================================
+
+local CombatSystem = {
+    AttackMode = "Normal",
+    LastAttack = 0,
+
+    SetMode = function(mode)
+        CombatSystem.AttackMode = mode
+    end,
+
+    Attack = function()
+        local now = tick()
+        local delay = 0
+
+        if CombatSystem.AttackMode == "Normal" then
+            delay = 0.3
+        elseif CombatSystem.AttackMode == "Fast" then
+            delay = 0.15
+        elseif CombatSystem.AttackMode == "SuperFast" then
+            delay = 0.05
+        elseif CombatSystem.AttackMode == "IceAttack" then
+            delay = 0.01
+        end
+
+        if now - CombatSystem.LastAttack >= delay then
+            VirtualInput:SendKeyEvent(true, "Z", false, game)
+            wait(0.02)
+            VirtualInput:SendKeyEvent(false, "Z", false, game)
+            CombatSystem.LastAttack = now
+        end
+    end,
+
+    KillAura = function()
+        while IceHub.Settings.KillAura do
+            local hrp = IceHub.Player.Character and IceHub.Player.Character:FindFirstChild("HumanoidRootPart")
+            if not hrp then wait(0.5) break end
+
+            for _, npc in ipairs(Workspace:GetDescendants()) do
+                if npc:FindFirstChild("Humanoid") and npc.Humanoid.Health > 0 then
+                    if npc:IsA("Model") and npc.Name ~= IceHub.Player.Name then
+                        local dist = (hrp.Position - (npc:FindFirstChild("HumanoidRootPart") and npc.HumanoidRootPart.Position or Vector3.new(0,0,0))).Magnitude
+                        if dist <= IceHub.Settings.KillAuraRange then
+                            hrp.CFrame = npc.HumanoidRootPart.CFrame
+                            CombatSystem.Attack()
+                        end
+                    end
+                end
+            end
+            wait(0.05)
+        end
+    end
+}
+
+-- ============================================
+-- AUTO STATS INTELIGENTE
+-- ============================================
+
+local AutoStats = {
+    Distribute = function()
+        local stats = IceHub.Player.Data
+        local points = stats.Points.Value
+        local level = stats.Level.Value
+
+        if points <= 0 then return end
+
+        local build = {melee = 0.4, defense = 0.3, sword = 0.15, fruit = 0.15}
+
+        if level < 500 then
+            build = {melee = 0.6, defense = 0.4, sword = 0, fruit = 0}
+        elseif level >= 500 and level < 1000 then
+            build = {melee = 0.4, defense = 0.3, sword = 0.3, fruit = 0}
+        elseif level >= 1000 then
+            build = {melee = 0.35, defense = 0.25, sword = 0.2, fruit = 0.2}
+        end
+
+        local toAdd = {
+            melee = math.floor(points * build.melee),
+            defense = math.floor(points * build.defense),
+            sword = math.floor(points * build.sword),
+            fruit = points - (math.floor(points * build.melee) + math.floor(points * build.defense) + math.floor(points * build.sword))
+        }
+
+        for _ = 1, toAdd.melee do
+            game:GetService("ReplicatedStorage").AddStat:FireServer("Melee")
+        end
+        for _ = 1, toAdd.defense do
+            game:GetService("ReplicatedStorage").AddStat:FireServer("Defense")
+        end
+        for _ = 1, toAdd.sword do
+            game:GetService("ReplicatedStorage").AddStat:FireServer("Sword")
+        end
+        for _ = 1, toAdd.fruit do
+            game:GetService("ReplicatedStorage").AddStat:FireServer("Fruit")
+        end
+    end,
+
+    Auto = function()
+        while IceHub.Settings.AutoStats do
+            AutoStats.Distribute()
+            wait(5)
+        end
+    end
+}
+
+-- ============================================
+-- BOSS SYSTEM
+-- ============================================
+
+local BossSystem = {
+    Bosses = {
+        EliteBoss = {name = "Elite Boss", level = 750, location = "Graveyard", health = 50000},
+        KatakuriV1 = {name = "Katakuri V1", level = 1000, location = "Whole Cake", health = 100000},
+        KatakuriV2 = {name = "Katakuri V2", level = 1500, location = "Totto Land", health = 200000},
+        Rip_Indra = {name = "Rip_Indra", level = 2000, location = "Indra's Temple", health = 500000}
+    },
+
+    FindBoss = function(bossName)
+        for _, obj in ipairs(Workspace:GetDescendants()) do
+            if obj.Name == bossName and obj:FindFirstChild("Humanoid") and obj.Humanoid.Health > 0 then
+                return obj
+            end
+        end
+        return nil
+    end,
+
+    KillBoss = function(bossName)
+        local boss = BossSystem.FindBoss(bossName)
+        if not boss then return false end
+
+        local hrp = IceHub.Player.Character and IceHub.Player.Character:FindFirstChild("HumanoidRootPart")
+
+        while boss and boss.Parent and boss.Humanoid and boss.Humanoid.Health > 0 do
+            if hrp then
+                hrp.CFrame = boss.HumanoidRootPart.CFrame * CFrame.new(0, 0, 5)
+            end
+
+            if IceHub.Player.Character and IceHub.Player.Character.Humanoid.Health < 500 then
+                IceHub.Player.Character.Humanoid:TakeHealth(999999)
+            end
+
+            CombatSystem.Attack()
+            wait(0.05)
+        end
+
+        return true
+    end,
+
+    AutoFarmBosses = function()
+        while IceHub.CurrentTask == "Boss Farm" and IceHub.Settings.AutoBoss do
+            for bossName, bossInfo in pairs(BossSystem.Bosses) do
+                if IceHub.Settings.SelectedBosses[bossName] and IceHub.Player.Data.Level.Value >= bossInfo.level then
+                    BossSystem.KillBoss(bossName)
+                    wait(5)
+                end
+            end
+            wait(1)
+        end
+    end
+}
+
+-- ============================================
+-- FRUITS SYSTEM
+-- ============================================
+
+local FruitsSystem = {
+    ScanFruits = function()
+        local fruits = {}
+        for _, obj in ipairs(Workspace:GetDescendants()) do
+            if obj.Name:find("Fruit") and obj:IsA("Model") then
+                table.insert(fruits, obj)
+            end
+        end
+        return fruits
+    end,
+
+    GrabFruit = function(fruit)
+        if not fruit or not fruit.Parent then return false end
+
+        local noclip = true
+        local SteppedConn = RunService.Stepped:Connect(function()
+            if noclip and IceHub.Player.Character then
+                for _, part in ipairs(IceHub.Player.Character:GetDescendants()) do
+                    if part:IsA("BasePart") then
+                        part.CanCollide = false
+                    end
+                end
+            end
+        end)
+
+        local hrp = IceHub.Player.Character and IceHub.Player.Character:FindFirstChild("HumanoidRootPart")
+        if hrp then
+            if fruit:FindFirstChild("Handle") then
+                hrp.CFrame = fruit.Handle.CFrame
+            else
+                hrp.CFrame = fruit:GetPivot()
+            end
+        end
+
+        wait(0.5)
+        firetouchinterest(hrp, fruit, 0)
+        firetouchinterest(hrp, fruit, 1)
+
+        noclip = false
+        SteppedConn:Disconnect()
+        return true
+    end,
+
+    StoreFruit = function(fruitName)
+        local fruit = IceHub.Player.Backpack:FindFirstChild(fruitName)
+        if fruit then
+            fruit.Parent = IceHub.Player.StarterGear
+            return true
+        end
+        return false
+    end,
+
+    Auto = function()
+        while IceHub.Settings.AutoFruit do
+            local fruits = FruitsSystem.ScanFruits()
+            for _, fruit in ipairs(fruits) do
+                for _, priorityFruit in ipairs(IceHub.Settings.PriorityFruits) do
+                    if fruit.Name:find(priorityFruit) then
+                        FruitsSystem.GrabFruit(fruit)
+                        wait(1)
+                        FruitsSystem.StoreFruit(fruit.Name)
+                        break
+                    end
+                end
+            end
+            wait(0.5)
+        end
+    end
+}
+
+-- ============================================
+-- SEA EVENTS
+-- ============================================
+
+local SeaEvents = {
+    Detect = function()
+        for _, obj in ipairs(Workspace:GetDescendants()) do
+            if obj.Name == "MirageIsland" or (obj:IsA("BasePart") and obj.BrickColor == BrickColor.new("Hot pink")) then
+                return "Mirage Island", obj
+            end
+            if obj.Name == "Kitsune Island" then
+                return "Kitsune Island", obj
+            end
+            if obj.Name == "Leviathan" then
+                return "Leviathan", obj
+            end
+            if obj.Name == "Sea Beast" then
+                return "Sea Beast", obj
+            end
+        end
+        return nil, nil
+    end,
+
+    TeleportToEvent = function(eventObj)
+        local hrp = IceHub.Player.Character and IceHub.Player.Character:FindFirstChild("HumanoidRootPart")
+        if hrp and eventObj then
+            if eventObj:FindFirstChild("HumanoidRootPart") then
+                hrp.CFrame = eventObj.HumanoidRootPart.CFrame
+            elseif eventObj:IsA("BasePart") then
+                hrp.CFrame = eventObj.CFrame
+            end
+        end
+    end,
+
+    Start = function()
+        while IceHub.Settings.SeaEvents do
+            local eventName, eventObj = SeaEvents.Detect()
+            if eventName then
+                Rayfield:Notify({
+                    Title = "🌊 Evento Marítimo!",
+                    Content = eventName .. " detectado!",
+                    Duration = 3
+                })
+                SeaEvents.TeleportToEvent(eventObj)
+                wait(30)
+            end
+            wait(2)
+        end
+    end
+}
+-- ============================================
+-- PLAYER SYSTEM
+-- ============================================
+
+local PlayerSystem = {
+    SetWalkSpeed = function(speed)
+        if IceHub.Player.Character and IceHub.Player.Character:FindFirstChild("Humanoid") then
+            IceHub.Player.Character.Humanoid.WalkSpeed = speed
+        end
+    end,
+
+    SetJumpPower = function(power)
+        if IceHub.Player.Character and IceHub.Player.Character:FindFirstChild("Humanoid") then
+            IceHub.Player.Character.Humanoid.JumpPower = power
+        end
+    end,
+
+    NoStun = false,
+    NoStunConn = nil,
+
+    ToggleNoStun = function(enabled)
+        PlayerSystem.NoStun = enabled
+        if PlayerSystem.NoStunConn then
+            PlayerSystem.NoStunConn:Disconnect()
+        end
+        if enabled then
+            PlayerSystem.NoStunConn = RunService.Stepped:Connect(function()
+                if IceHub.Player.Character and IceHub.Player.Character:FindFirstChild("Humanoid") then
+                    IceHub.Player.Character.Humanoid.PlatformStand = false
+                end
+            end)
+        end
+    end,
+
+    AntiKnockback = false,
+    AntiKnockbackConn = nil,
+
+    ToggleAntiKnockback = function(enabled)
+        PlayerSystem.AntiKnockback = enabled
+        if PlayerSystem.AntiKnockbackConn then
+            PlayerSystem.AntiKnockbackConn:Disconnect()
+        end
+        if enabled then
+            PlayerSystem.AntiKnockbackConn = RunService.Stepped:Connect(function()
+                local hrp = IceHub.Player.Character and IceHub.Player.Character:FindFirstChild("HumanoidRootPart")
+                if hrp and hrp.Velocity.Y < -50 then
+                    hrp.Velocity = Vector3.new(hrp.Velocity.X, 0, hrp.Velocity.Z)
+                end
+            end)
+        end
+    end
+}
+
+-- ============================================
+-- ESP SYSTEM
+-- ============================================
+
+local ESPSystem = {
+    ESPObjects = {},
+
+    CreateESP = function(obj, color)
+        local highlight = Instance.new("Highlight")
+        highlight.Parent = obj
+        highlight.FillColor = color
+        highlight.OutlineColor = Color3.new(1, 1, 1)
+        highlight.FillTransparency = 0.5
+        highlight.Adornee = obj
+        return highlight
+    end,
+
+    Update = function()
+        while IceHub.IsRunning do
+            if IceHub.Settings.ESP.Players then
+                for _, player in ipairs(Players:GetPlayers()) do
+                    if player ~= IceHub.Player and player.Character and not player.Character:FindFirstChild("ESP_Highlight") then
+                        ESPSystem.CreateESP(player.Character, Color3.new(0, 1, 0))
+                    end
+                end
+            end
+
+            if IceHub.Settings.ESP.Fruits then
+                for _, fruit in ipairs(FruitsSystem.ScanFruits()) do
+                    if not fruit:FindFirstChild("ESP_Highlight") then
+                        ESPSystem.CreateESP(fruit, Color3.new(1, 0.5, 0))
+                    end
+                end
+            end
+
+            if IceHub.Settings.ESP.NPCs then
+                for _, npc in ipairs(Workspace:GetDescendants()) do
+                    if npc:FindFirstChild("Humanoid") and npc:IsA("Model") and not npc:FindFirstChild("ESP_Highlight") then
+                        ESPSystem.CreateESP(npc, Color3.new(0.5, 0.5, 1))
+                    end
+                end
+            end
+
+            if IceHub.Settings.ESP.Bosses then
+                for bossName, _ in pairs(BossSystem.Bosses) do
+                    local boss = BossSystem.FindBoss(bossName)
+                    if boss and not boss:FindFirstChild("ESP_Highlight") then
+                        ESPSystem.CreateESP(boss, Color3.new(1, 0, 0))
+                    end
+                end
+            end
+
+            wait(0.5)
+        end
+    end
+}
+
+-- ============================================
+-- NOTIFICATION SYSTEM
+-- ============================================
+
+local NotificationSystem = {
+    SetupListeners = function()
+        ReplicatedStorage.FruitSpawned.OnClientEvent:Connect(function(fruitName, position)
+            if IceHub.Settings.Notifications then
+                Rayfield:Notify({
+                    Title = "🍎 FRUTA SPAWNOU!",
+                    Content = fruitName .. " em " .. tostring(position),
+                    Duration = 5
+                })
+            end
+        end)
+
+        Workspace.ChildAdded:Connect(function(child)
+            if IceHub.Settings.Notifications then
+                if child.Name == "MirageIsland" then
+                    Rayfield:Notify({
+                        Title = "🏝️ ILHA MIRAGEM!",
+                        Content = "Ilha miragem detectada!",
+                        Duration = 5
+                    })
+                elseif child.Name == "Leviathan" then
+                    Rayfield:Notify({
+                        Title = "🐉 LEVIATÃ!",
+                        Content = "Leviatã apareceu!",
+                        Duration = 5
+                    })
+                end
+            end
+        end)
+    end
+}
+
+-- ============================================
+-- SYSTEM INTELLIGENCE
+-- ============================================
+
+local SystemIntelligence = {
+    AntiStuck = function()
+        local lastPos = Vector3.new()
+        local stuckCount = 0
+
+        while IceHub.IsRunning do
+            local hrp = IceHub.Player.Character and IceHub.Player.Character:FindFirstChild("HumanoidRootPart")
+            if hrp then
+                local currentPos = hrp.Position
+                if (currentPos - lastPos).Magnitude < 2 then
+                    stuckCount = stuckCount + 1
+                    if stuckCount >= 10 then
+                        hrp.CFrame = currentPos + Vector3.new(10, 5, 10)
+                        stuckCount = 0
+                    end
+                else
+                    stuckCount = 0
+                end
+                lastPos = currentPos
+            end
+            wait(1)
+        end
+    end,
+
+    AutoRevive = function()
+        IceHub.Player.CharacterAdded:Connect(function(character)
+            wait(2)
+            if IceHub.CurrentTask ~= "None" then
+                for _, task in ipairs(PrioritySystem.Tasks) do
+                    if task.name == IceHub.CurrentTask then
+                        task.active = true
+                        break
+                    end
+                end
+            end
+        end)
+    end,
+
+    Start = function()
+        spawn(SystemIntelligence.AntiStuck)
+        spawn(SystemIntelligence.AutoRevive)
+    end
+}
+
+-- ============================================
+-- REGISTRO DE TAREFAS (PRIORITY)
+-- ============================================
+
+PrioritySystem.RegisterTask("Fruit", 1, function()
+    while IceHub.CurrentTask == "Fruit" and IceHub.Settings.AutoFruit do
+        local fruits = FruitsSystem.ScanFruits()
+        for _, fruit in ipairs(fruits) do
+            for _, priorityFruit in ipairs(IceHub.Settings.PriorityFruits) do
+                if fruit.Name:find(priorityFruit) then
+                    FruitsSystem.GrabFruit(fruit)
+                    FruitsSystem.StoreFruit(fruit.Name)
+                    wait(5)
+                end
+            end
+        end
+        wait(0.5)
+    end
+end)
+
+PrioritySystem.RegisterTask("Katakuri V2", 2, function()
+    if IceHub.Settings.AutoBoss and IceHub.Settings.SelectedBosses.KatakuriV2 then
+        BossSystem.KillBoss("Katakuri V2")
+    end
+end)
+
+PrioritySystem.RegisterTask("Katakuri V1", 3, function()
+    if IceHub.Settings.AutoBoss and IceHub.Settings.SelectedBosses.KatakuriV1 then
+        BossSystem.KillBoss("Katakuri V1")
+    end
+end)
+
+PrioritySystem.RegisterTask("Rip_Indra", 4, function()
+    if IceHub.Settings.AutoBoss and IceHub.Settings.SelectedBosses.Rip_Indra then
+        BossSystem.KillBoss("Rip_Indra")
+    end
+end)
+
+PrioritySystem.RegisterTask("Mirage Island", 5, function()
+    while IceHub.CurrentTask == "Mirage Island" and IceHub.Settings.SeaEvents do
+        local eventName, eventObj = SeaEvents.Detect()
+        if eventName == "Mirage Island" then
+            SeaEvents.TeleportToEvent(eventObj)
+            wait(30)
+        end
+        wait(1)
+    end
+end)
+
+PrioritySystem.RegisterTask("Elite Boss", 6, function()
+    if IceHub.Settings.AutoBoss and IceHub.Settings.SelectedBosses.EliteBoss then
+        BossSystem.KillBoss("Elite Boss")
+    end
+end)
+
+PrioritySystem.RegisterTask("Sea Events", 7, function()
+    if IceHub.Settings.SeaEvents then
+        SeaEvents.Start()
+    end
+end)
+
+PrioritySystem.RegisterTask("Level Farm", 8, function()
+    if IceHub.Settings.AutoFarm then
+        AutoFarm.Start()
+    end
+end)
+
+-- ============================================
+-- RAYFIELD INTERFACE
+-- ============================================
+
+local function CreateUI()
+    -- Criar Window
+    IceHub.Window = Rayfield:CreateWindow({
+        Name = "ICE HUB | " .. IceHub.Version,
+        Icon = "🧊",
+        LoadingTitle = "Ice Hub",
+        LoadingSubtitle = "Carregando sistema...",
+        Theme = "Dark",
+        ConfigurationSaving = {
+            Enabled = true,
+            FolderName = "IceHub",
+            FileName = "Settings"
+        }
+    })
+
+    -- TAB: MAIN
+    local MainTab = IceHub.Window:CreateTab("🏠 Main")
+
+    -- Seção: Auto Farm
+    local FarmSection = MainTab:CreateSection("⚔️ Auto Farm")
+
+    MainTab:CreateToggle({
+        Name = "Auto Farm Level",
+        CurrentValue = IceHub.Settings.AutoFarm,
+        Flag = "AutoFarm",
+        Callback = function(Value)
+            IceHub.Settings.AutoFarm = Value
+            for _, task in ipairs(PrioritySystem.Tasks) do
+                if task.name == "Level Farm" then
+                    task.active = Value
+                    break
+                end
+            end
+        end
+    })
+
+    MainTab:CreateToggle({
+        Name = "Auto Stats",
+        CurrentValue = IceHub.Settings.AutoStats,
+        Flag = "AutoStats",
+        Callback = function(Value)
+            IceHub.Settings.AutoStats = Value
+            if Value then
+                spawn(AutoStats.Auto)
+            end
+        end
+    })
+
+    MainTab:CreateDropdown({
+        Name = "Fast Attack Mode",
+        Options = {"Normal", "Fast", "SuperFast", "IceAttack"},
+        CurrentOption = IceHub.Settings.FastAttack,
+        Flag = "FastAttack",
+        Callback = function(Option)
+            IceHub.Settings.FastAttack = Option
+            CombatSystem.SetMode(Option)
+        end
+    })
+
+    -- Seção: Kill Aura
+    local KillAuraSection = MainTab:CreateSection("💀 Kill Aura")
+
+    MainTab:CreateToggle({
+        Name = "Kill Aura",
+        CurrentValue = IceHub.Settings.KillAura,
+        Flag = "KillAura",
+        Callback = function(Value)
+            IceHub.Settings.KillAura = Value
+            if Value then
+                spawn(CombatSystem.KillAura)
+            end
+        end
+    })
+
+    MainTab:CreateSlider({
+        Name = "Kill Aura Range",
+        Range = {10, 200},
+        Increment = 5,
+        Suffix = "studs",
+        CurrentValue = IceHub.Settings.KillAuraRange,
+        Flag = "KillAuraRange",
+        Callback = function(Value)
+            IceHub.Settings.KillAuraRange = Value
+        end
+    })
+
+    -- Seção: Auto Skills
+    local SkillsSection = MainTab:CreateSection("🎯 Auto Skills")
+
+    MainTab:CreateToggle({
+        Name = "Auto Skill Z",
+        CurrentValue = IceHub.Settings.AutoSkill.Z,
+        Flag = "AutoSkillZ",
+        Callback = function(Value)
+            IceHub.Settings.AutoSkill.Z = Value
+        end
+    })
+
+    MainTab:CreateToggle({
+        Name = "Auto Skill X",
+        CurrentValue = IceHub.Settings.AutoSkill.X,
+        Flag = "AutoSkillX",
+        Callback = function(Value)
+            IceHub.Settings.AutoSkill.X = Value
+        end
+    })
+
+    MainTab:CreateToggle({
+        Name = "Auto Skill C",
+        CurrentValue = IceHub.Settings.AutoSkill.C,
+        Flag = "AutoSkillC",
+        Callback = function(Value)
+            IceHub.Settings.AutoSkill.C = Value
+        end
+    })
+
+    MainTab:CreateToggle({
+        Name = "Auto Skill V",
+        CurrentValue = IceHub.Settings.AutoSkill.V,
+        Flag = "AutoSkillV",
+        Callback = function(Value)
+            IceHub.Settings.AutoSkill.V = Value
+        end
+    })
+
+    -- TAB: BOSS
+    local BossTab = IceHub.Window:CreateTab("👑 Boss")
+
+    local BossSection = BossTab:CreateSection("🤖 Auto Boss Farm")
+
+    BossTab:CreateToggle({
+        Name = "Auto Boss",
+        CurrentValue = IceHub.Settings.AutoBoss,
+        Flag = "AutoBoss",
+        Callback = function(Value)
+            IceHub.Settings.AutoBoss = Value
+        end
+    })
+
+    BossTab:CreateToggle({
+        Name = "Elite Boss",
+        CurrentValue = IceHub.Settings.SelectedBosses.EliteBoss,
+        Flag = "EliteBoss",
+        Callback = function(Value)
+            IceHub.Settings.SelectedBosses.EliteBoss = Value
+        end
+    })
+
+    BossTab:CreateToggle({
+        Name = "Katakuri V1",
+        CurrentValue = IceHub.Settings.SelectedBosses.KatakuriV1,
+        Flag = "KatakuriV1",
+        Callback = function(Value)
+            IceHub.Settings.SelectedBosses.KatakuriV1 = Value
+        end
+    })
+
+    BossTab:CreateToggle({
+        Name = "Katakuri V2",
+        CurrentValue = IceHub.Settings.SelectedBosses.KatakuriV2,
+        Flag = "KatakuriV2",
+        Callback = function(Value)
+            IceHub.Settings.SelectedBosses.KatakuriV2 = Value
+        end
+    })
+
+    BossTab:CreateToggle({
+        Name = "Rip_Indra",
+        CurrentValue = IceHub.Settings.SelectedBosses.Rip_Indra,
+        Flag = "RipIndra",
+        Callback = function(Value)
+            IceHub.Settings.SelectedBosses.Rip_Indra = Value
+        end
+    })
+
+    BossTab:CreateButton({
+        Name = "Teleport para Boss Atual",
+        Callback = function()
+            for bossName, _ in pairs(BossSystem.Bosses) do
+                local boss = BossSystem.FindBoss(bossName)
+                if boss then
+                    local hrp = IceHub.Player.Character and IceHub.Player.Character:FindFirstChild("HumanoidRootPart")
+                    if hrp then
+                        hrp.CFrame = boss.HumanoidRootPart.CFrame * CFrame.new(0, 0, 10)
+                    end
+                    break
+                end
+            end
+        end
+    })
+
+    -- TAB: FRUITS
+    local FruitsTab = IceHub.Window:CreateTab("🍈 Fruits")
+
+    local FruitsSection = FruitsTab:CreateSection("🍎 Auto Fruit System")
+
+    FruitsTab:CreateToggle({
+        Name = "Auto Grab Fruit",
+        CurrentValue = IceHub.Settings.AutoFruit,
+        Flag = "AutoFruit",
+        Callback = function(Value)
+            IceHub.Settings.AutoFruit = Value
+            for _, task in ipairs(PrioritySystem.Tasks) do
+                if task.name == "Fruit" then
+                    task.active = Value
+                    break
+                end
+            end
+            if Value then
+                spawn(FruitsSystem.Auto)
+            end
+        end
+    })
+
+    FruitsTab:CreateInput({
+        Name = "Frutas Prioritárias",
+        PlaceholderText = "Leopard, Dragon, Dough",
+        RemoveTextAfterFocus = false,
+        CurrentValue = table.concat(IceHub.Settings.PriorityFruits, ", "),
+        Flag = "PriorityFruits",
+        Callback = function(Text)
+            IceHub.Settings.PriorityFruits = {}
+            for fruit in string.gmatch(Text, "[^,]+") do
+                table.insert(IceHub.Settings.PriorityFruits, string.gsub(fruit, "^%s*(.-)%s*$", "%1"))
+            end
+        end
+    })
+
+    -- TAB: SEA EVENTS
+    local SeaTab = IceHub.Window:CreateTab("🌊 Sea Events")
+
+    local SeaSection = SeaTab:CreateSection("🌊 Eventos Marítimos")
+
+    SeaTab:CreateToggle({
+        Name = "Auto Sea Events",
+        CurrentValue = IceHub.Settings.SeaEvents,
+        Flag = "SeaEvents",
+        Callback = function(Value)
+            IceHub.Settings.SeaEvents = Value
+            for _, task in ipairs(PrioritySystem.Tasks) do
+                if task.name == "Sea Events" then
+                    task.active = Value
+                    break
+                end
+            end
+        end
+    })
+
+    SeaTab:CreateButton({
+        Name = "Teleport para Mirage Island",
+        Callback = function()
+            local _, eventObj = SeaEvents.Detect()
+            if eventObj then
+                SeaEvents.TeleportToEvent(eventObj)
+            else
+                Rayfield:Notify({
+                    Title = "⚠️ Ice Hub",
+                    Content = "Nenhum evento encontrado!",
+                    Duration = 2
+                })
+            end
+        end
+    })
+
+    -- TAB: PLAYER
+    local PlayerTab = IceHub.Window:CreateTab("👤 Player")
+
+    local MovementSection = PlayerTab:CreateSection("🏃 Movimento")
+
+    PlayerTab:CreateSlider({
+        Name = "Walk Speed",
+        Range = {16, 250},
+        Increment = 1,
+        Suffix = "speed",
+        CurrentValue = IceHub.Settings.WalkSpeed,
+        Flag = "WalkSpeed",
+        Callback = function(Value)
+            IceHub.Settings.WalkSpeed = Value
+            PlayerSystem.SetWalkSpeed(Value)
+        end
+    })
+
+    PlayerTab:CreateSlider({
+        Name = "Jump Power",
+        Range = {50, 250},
+        Increment = 5,
+        Suffix = "power",
+        CurrentValue = IceHub.Settings.JumpPower,
+        Flag = "JumpPower",
+        Callback = function(Value)
+            IceHub.Settings.JumpPower = Value
+            PlayerSystem.SetJumpPower(Value)
+        end
+    })
+
+    local DefenseSection = PlayerTab:CreateSection("🛡️ Defesa")
+
+    PlayerTab:CreateToggle({
+        Name = "No Stun",
+        CurrentValue = false,
+        Flag = "NoStun",
+        Callback = function(Value)
+            PlayerSystem.ToggleNoStun(Value)
+        end
+    })
+
+    PlayerTab:CreateToggle({
+        Name = "Anti Knockback",
+        CurrentValue = false,
+        Flag = "AntiKnockback",
+        Callback = function(Value)
+            PlayerSystem.ToggleAntiKnockback(Value)
+        end
+    })
+
+    -- TAB: ESP
+    local ESPTab = IceHub.Window:CreateTab("👁️ ESP")
+
+    local ESPPlayersSection = ESPTab:CreateSection("👥 Players")
+
+    ESPTab:CreateToggle({
+        Name = "ESP Players",
+        CurrentValue = IceHub.Settings.ESP.Players,
+        Flag = "ESPPlayers",
+        Callback = function(Value)
+            IceHub.Settings.ESP.Players = Value
+        end
+    })
+
+    local ESPFruitsSection = ESPTab:CreateSection("🍎 Fruits")
+
+    ESPTab:CreateToggle({
+        Name = "ESP Fruits",
+        CurrentValue = IceHub.Settings.ESP.Fruits,
+        Flag = "ESPFruits",
+        Callback = function(Value)
+            IceHub.Settings.ESP.Fruits = Value
+        end
+    })
+
+    local ESPNPCsSection = ESPTab:CreateSection("👹 NPCs")
+
+    ESPTab:CreateToggle({
+        Name = "ESP NPCs",
+        CurrentValue = IceHub.Settings.ESP.NPCs,
+        Flag = "ESPNPCs",
+        Callback = function(Value)
+            IceHub.Settings.ESP.NPCs = Value
+        end
+    })
+
+    local ESPBossesSection = ESPTab:CreateSection("👑 Bosses")
+    ESPTab:CreateToggle({
+        Name = "ESP Bosses",
+        CurrentValue = IceHub.Settings.ESP.Bosses,
+        Flag = "ESPBosses",
+        Callback = function(Value)
+            IceHub.Settings.ESP.Bosses = Value
+        end
+    })
+
+    -- TAB: SETTINGS
+    local SettingsTab = IceHub.Window:CreateTab("⚙️ Settings")
+
+    local ConfigSection = SettingsTab:CreateSection("💾 Configurações")
+
+    SettingsTab:CreateButton({
+        Name = "Salvar Configuração",
+        Callback = function()
+            ConfigSystem.Save(IceHub.Settings)
+        end
+    })
+
+    SettingsTab:CreateButton({
+        Name = "Resetar Configuração",
+        Callback = function()
+            IceHub.Settings = ConfigSystem.GetDefault()
+            Rayfield:Notify({
+                Title = "🔄 Ice Hub",
+                Content = "Configuração resetada!",
+                Duration = 2
+            })
+        end
+    })
+
+    SettingsTab:CreateToggle({
+        Name = "Notificações",
+        CurrentValue = IceHub.Settings.Notifications,
+        Flag = "Notifications",
+        Callback = function(Value)
+            IceHub.Settings.Notifications = Value
+        end
+    })
+
+    local InfoSection = SettingsTab:CreateSection("ℹ️ Informações")
+
+    SettingsTab:CreateLabel("Ice Hub v" .. IceHub.Version)
+    SettingsTab:CreateLabel("Desenvolvido por Ice System")
+    SettingsTab:CreateLabel("Sistema de automação completo para Blox Fruits")
+
+    -- TAB: STATUS
+    local StatusTab = IceHub.Window:CreateTab("📊 Status")
+
+    local CurrentTaskSection = StatusTab:CreateSection("🔄 Tarefa Atual")
+
+    local TaskLabel = StatusTab:CreateLabel("Tarefa: " .. IceHub.CurrentTask)
+
+    spawn(function()
+        while IceHub.IsRunning do
+            TaskLabel:Set("Tarefa: " .. IceHub.CurrentTask)
+            wait(1)
+        end
+    end)
+
+    local PlayerInfoSection = StatusTab:CreateSection("👤 Informações do Jogador")
+
+    local LevelLabel = StatusTab:CreateLabel("Nível: " .. (IceHub.Player.Data.Level.Value or 0))
+    local MoneyLabel = StatusTab:CreateLabel("Dinheiro: " .. (IceHub.Player.Data.Money.Value or 0))
+    local PointsLabel = StatusTab:CreateLabel("Pontos: " .. (IceHub.Player.Data.Points.Value or 0))
+
+    spawn(function()
+        while IceHub.IsRunning do
+            LevelLabel:Set("Nível: " .. (IceHub.Player.Data.Level.Value or 0))
+            MoneyLabel:Set("Dinheiro: " .. (IceHub.Player.Data.Money.Value or 0))
+            PointsLabel:Set("Pontos: " .. (IceHub.Player.Data.Points.Value or 0))
+            wait(5)
+        end
+    end)
+end
+
+-- ============================================
+-- INICIALIZAÇÃO DO HUB
+-- ============================================
+
+function IceHub:Initialize()
+    print("[ICE] Inicializando Ice Hub v" .. self.Version)
+    print("[ICE] Usando Rayfield UI Library")
+
+    -- Carrega configurações
+    self.Settings = ConfigSystem.Load()
+
+    -- Inicializa sistemas
+    PrioritySystem.Update()
+    SystemIntelligence.Start()
+    NotificationSystem.SetupListeners()
+
+    -- Ativa tarefas padrão
+    for _, task in ipairs(PrioritySystem.Tasks) do
+        if task.name == "Level Farm" and self.Settings.AutoFarm then
+            task.active = true
+        end
+        if task.name == "Fruit" and self.Settings.AutoFruit then
+            task.active = true
+        end
+        if task.name == "Sea Events" and self.Settings.SeaEvents then
+            task.active = true
+        end
+    end
+
+    -- Inicia ESP
+    spawn(ESPSystem.Update)
+
+    -- Auto Stats
+    if self.Settings.AutoStats then
+        spawn(AutoStats.Auto)
+    end
+
+    -- Auto Fruit
+    if self.Settings.AutoFruit then
+        spawn(FruitsSystem.Auto)
+    end
+
+    -- Aplica configurações de movimento
+    PlayerSystem.SetWalkSpeed(self.Settings.WalkSpeed)
+    PlayerSystem.SetJumpPower(self.Settings.JumpPower)
+
+    -- Cria interface
+    CreateUI()
+
+    Rayfield:Notify({
+        Title = "🧊 Ice Hub",
+        Content = "Sistema inicializado com sucesso!",
+        Duration = 3
+    })
+
+    print("[ICE] Ice Hub inicializado com sucesso!")
+end
+
+-- ============================================
+-- EXECUÇÃO
+-- ============================================
+
+repeat wait() until game.Players.LocalPlayer and game.Players.LocalPlayer.Character
+
+IceHub:Initialize()
